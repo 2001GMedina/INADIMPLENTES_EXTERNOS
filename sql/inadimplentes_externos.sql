@@ -1,0 +1,154 @@
+WITH
+    CLIENTES_MES_ATUAL
+    AS
+    (
+    SELECT
+        DISTINCT HS.CLIENTE_ID
+    FROM
+        HISTORICO_STATUS HS
+    WHERE
+        HS.STATUS_ALTERADO = 34
+        AND HS.DATA_ALTERACAO >= DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1)
+        AND HS.DATA_ALTERACAO < DATEADD(DAY, 1, EOMONTH(GETDATE()))
+    ),
+
+    PARCELAS
+    AS
+    (
+    
+    SELECT DISTINCT
+        FCC.CLIENTE_ID,
+        FCC.DATA_VENCIMENTO,
+        FCC.VALOR
+    FROM
+        FATURAS_CARTAO_CREDITO FCC
+    WHERE
+        FCC.STATUS_PROVIDER = 'pending'
+        AND FCC.DATA_VENCIMENTO >= DATEADD(MONTH, -4, GETDATE())
+
+    UNION ALL
+
+    SELECT DISTINCT
+        FC.CLIENTE_ID,
+        FC.DATA_VENCIMENTO,
+        CAST((FC.VALOR / 100.0) AS DECIMAL(10,2)) AS VALOR
+    FROM
+        FATURAS_CARNE FC
+    WHERE
+        FC.STATUS_PROVIDER = 'overdue'
+        AND FC.DATA_VENCIMENTO >= DATEADD(MONTH, -4, GETDATE())
+    ),
+
+    BASE_CLIENTE
+    AS
+    (
+        SELECT
+            C.*,
+            DATEDIFF(DAY, C.DATA_INICIO_PLANO, CAST(GETDATE() AS DATE)) AS DIAS_CASA
+        FROM CLIENTES C
+    ),
+
+    HIST_INAD
+    AS
+    (
+        SELECT
+            C.ID,
+            C.COD_BENEFICIO AS MATRICULA,
+            C.DATA_INICIO_PLANO,
+            C.DATA_NASCIMENTO,
+            C.IDADE,
+            C.NOME,
+
+            REPLACE(REPLACE(C.TELEFONE, ' ', ''), '55', '') AS TELEFONE,
+            REPLACE(REPLACE(C.TELEFONE_3, ' ', ''), '55', '') AS TELEFONE_3,
+            REPLACE(REPLACE(C.TELEFONE_4, ' ', ''), '55', '') AS TELEFONE_4,
+            REPLACE(REPLACE(C.TELEFONE_FIXO, ' ', ''), '55', '') AS TELEFONE_FIXO,
+
+            C.EMAIL,
+            C.CPF,
+            C.RG,
+            C.ENDERECO_ID,
+
+            UPPER(TRIM(REPLACE(E.NOME_RUA, CHAR(9), ''))) AS ENDERECO,
+            E.NUMERO,
+            UPPER(TRIM(REPLACE(E.COMPLEMENTO, CHAR(9), ''))) AS COMPLEMENTO,
+            UPPER(TRIM(REPLACE(E.ESTADO, CHAR(9), ''))) AS ESTADO,
+            TRIM(REPLACE(E.CEP, CHAR(9), '')) AS CEP,
+            UPPER(TRIM(REPLACE(E.BAIRRO, CHAR(9), ''))) AS BAIRRO,
+            UPPER(TRIM(REPLACE(E.CIDADE, CHAR(9), ''))) AS CIDADE,
+
+            C.STATUS_CLIENTE_ID,
+            SC.NOME AS STATUS_CLIENTE,
+            C.FORMA_PAGAMENTO_ID,
+            FP.NOME AS FORMA_PAGAMENTO,
+            C.PLANO_ID,
+            P.NOME AS PLANO,
+            PC.VALOR AS DESCONTO_VALOR,
+            PC.DATA_VENCIMENTO
+        FROM BASE_CLIENTE C
+            LEFT JOIN PLANOS P ON C.PLANO_ID = P.ID
+            LEFT JOIN FORMAS_PAGAMENTO FP ON C.FORMA_PAGAMENTO_ID = FP.ID
+            LEFT JOIN STATUS_CLIENTE SC ON C.STATUS_CLIENTE_ID = SC.ID
+            LEFT JOIN ENDERECOS E ON C.ENDERECO_ID = E.ID
+            LEFT JOIN PARCELAS PC ON C.ID = PC.CLIENTE_ID
+        WHERE
+        C.STATUS_CLIENTE_ID IN (33, 34)
+            AND C.FORMA_PAGAMENTO_ID IN (13, 14)
+            AND C.ID NOT IN ('111295', '111302', '111304', '91225', '178221')
+            AND P.ID NOT IN (10, 19, 20)
+            AND (
+            C.STATUS_CLIENTE_ID <> 34
+            OR EXISTS (
+                SELECT
+                    1
+                FROM
+                    CLIENTES_MES_ATUAL CMA
+                WHERE
+                    CMA.CLIENTE_ID = C.ID
+            )
+        )
+    ),
+
+    QTD_PARC
+    AS
+    (
+        SELECT
+            ID,
+            COUNT(*) AS QTD
+        FROM HIST_INAD
+        WHERE DATA_VENCIMENTO IS NOT NULL
+        GROUP BY ID
+    )
+
+SELECT
+    HI.NOME,
+    HI.CPF,
+    HI.RG,
+    HI.ID AS COD_INTERNO,
+    HI.MATRICULA,
+    HI.ENDERECO,
+    HI.NUMERO,
+    HI.COMPLEMENTO,
+    HI.BAIRRO,
+    HI.CIDADE,
+    HI.CEP,
+    HI.ESTADO AS UF,
+    HI.TELEFONE AS TELEFONE_1,
+    NULL AS TIPO,
+    HI.TELEFONE_3 AS TELEFONE_2,
+    NULL AS TIPO_2,
+    HI.TELEFONE_4 AS TELEFONE_3,
+    NULL AS TIPO_3,
+    HI.EMAIL,
+    CAST(HI.DATA_VENCIMENTO AS DATE) AS VENCIMENTO,
+    HI.DESCONTO_VALOR AS VALOR_TITULO,
+    QP.QTD
+
+FROM 
+    HIST_INAD HI
+    JOIN QTD_PARC QP ON QP.ID = HI.ID
+WHERE 
+    QP.QTD IN (1, 2, 3, 4)
+    AND HI.DESCONTO_VALOR >= 75
+ORDER BY 
+    HI.ID, CAST(HI.DATA_VENCIMENTO AS DATE);
